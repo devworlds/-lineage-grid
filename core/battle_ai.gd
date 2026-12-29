@@ -57,14 +57,32 @@ static func _score_play(engine: CombatEngine, card: CardDef, target: Vector2i) -
 			if occupant != null and occupant.is_enemy():
 				score += 6
 				score += maxi(0, 8 - occupant.hp)
+			if card.effect == Ids.EFFECT_RAM:
+				var rammer: Unit = engine.get_unit(card.owner_id)
+				if rammer != null and occupant != null:
+					if engine.path_distance(rammer.pos, occupant.pos) > 2:
+						score -= 10
 		Ids.EFFECT_DETONATE:
 			score += 4 + engine.board.spore_tiles().size() * 3
 		Ids.EFFECT_SEED_POD, Ids.EFFECT_BLOOM, Ids.EFFECT_DISCHARGE:
 			score += 5
 			if occupant != null and occupant.is_enemy():
 				score += 4
-		Ids.EFFECT_QUAKE_STEP, Ids.EFFECT_IRON_CHARGE, Ids.EFFECT_POLARITY_SWAP:
+		Ids.EFFECT_QUAKE_STEP, Ids.EFFECT_POLARITY_SWAP:
 			score += 4
+		Ids.EFFECT_IRON_CHARGE:
+			score += 3
+			var charger: Unit = engine.get_unit(card.owner_id)
+			if charger != null:
+				var landing: Vector2i = engine.charge_destination(charger, target)
+				var before_charge: int = engine.nearest_enemy_path_distance(charger.pos)
+				var after_charge: int = engine.nearest_enemy_path_distance(landing)
+				if landing != charger.pos:
+					score += 3
+				if after_charge < before_charge:
+					score += 6
+				if after_charge <= 1:
+					score += 4
 		Ids.EFFECT_BRACE, Ids.EFFECT_FORTIFY:
 			score += 2
 		Ids.EFFECT_SPORE_MEND:
@@ -77,8 +95,8 @@ static func _score_play(engine: CombatEngine, card: CardDef, target: Vector2i) -
 			score += 2
 			var owner_move: Unit = engine.get_unit(card.owner_id)
 			if owner_move != null:
-				var before_dist: int = _nearest_enemy_distance(engine, owner_move.pos)
-				var after_dist: int = _nearest_enemy_distance(engine, target)
+				var before_dist: int = engine.nearest_enemy_path_distance(owner_move.pos)
+				var after_dist: int = engine.nearest_enemy_path_distance(target)
 				if after_dist < before_dist:
 					score += 5
 			if _tile_threatened(engine, target):
@@ -88,15 +106,6 @@ static func _score_play(engine: CombatEngine, card: CardDef, target: Vector2i) -
 	if occupant != null and occupant.is_player() and card.effect != Ids.EFFECT_POLARITY_SWAP:
 		score -= 3
 	return score
-
-
-static func _nearest_enemy_distance(engine: CombatEngine, pos: Vector2i) -> int:
-	var best: int = 99
-	for enemy: Unit in engine.living_enemies():
-		var dist: int = Grid.manhattan(pos, enemy.pos)
-		if dist < best:
-			best = dist
-	return best
 
 
 static func _tile_threatened(engine: CombatEngine, tile: Vector2i) -> bool:

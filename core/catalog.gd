@@ -43,7 +43,11 @@ static func deck_for_squad(squad: Array[Unit]) -> Array[CardDef]:
 
 
 static func apply_defect_stats(unit: Unit) -> void:
+	if unit.bloodline_id == "":
+		return
+	var new_max: int = BloodlineCatalog.max_hp(unit.bloodline_id)
 	if unit.has_defect(Ids.DEFECT_BRITTLE_MOLT):
-		unit.max_hp = maxi(1, unit.max_hp - 2)
-		if unit.hp > unit.max_hp:
-			unit.hp = unit.max_hp
+		new_max = maxi(1, new_max - 2)
+	var missing: int = unit.max_hp - unit.hp
+	unit.max_hp = new_max
+	unit.hp = clampi(new_max - missing, 0, new_max)

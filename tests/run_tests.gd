@@ -14,6 +14,7 @@ func _initialize() -> void:
 	_test_deck_ap_undo(t)
 	_test_breeding_and_kinship(t)
 	_test_seeded_determinism(t)
+	_test_run_loop(t)
 	print("TESTS passes=%d failures=%d" % [t.passes, t.failures])
 	if t.failures > 0:
 		quit(1)
@@ -539,6 +540,160 @@ func _test_seeded_determinism(t: TestSupport) -> void:
 	BattleAI.take_turn(b)
 	t.eq(a.turn, b.turn, "same seed stays in lockstep after one AI turn")
 	t.eq(a.living_enemies().size(), b.living_enemies().size(), "same seed enemy count matches")
+
+
+func _test_run_loop(t: TestSupport) -> void:
+	t.suite("run_loop")
+	var run: RunState = RunState.new()
+	run.start_run(21)
+	t.eq(run.squad.size(), 3, "run starts with 3 units")
+	t.eq(run.living_squad().size(), 3, "starting squad is alive")
+	t.eq(run.encounter_index, 0, "run starts at encounter 0")
+	t.check(not run.run_over, "new run is active")
+
+	var encounter: Encounter = run.build_encounter()
+	t.eq(encounter.players.size(), 3, "first encounter fields the living squad")
+	t.eq(encounter.enemies.size(), 3, "depth 0 encounter has 3 enemies")
+	t.eq(Encounter.enemy_count_for_depth(3), 4, "depth 3 adds an enemy")
+	t.eq(Encounter.enemy_count_for_depth(4), 5, "depth 4 adds a second extra enemy")
+
+	var engine: CombatEngine = CombatEngine.new()
+	run.start_current_battle(engine)
+	var carapace: Unit = engine.get_unit("carapace_0")
+	t.check(carapace != null, "run battle includes carapace")
+	carapace.hp = 6
+	for enemy: Unit in engine.living_enemies():
+		enemy.alive = false
+		enemy.hp = 0
+	engine.battle_over = true
+	engine.player_won = true
+	run.apply_battle_result(engine)
+	t.eq(run.battles_won, 1, "forced win advances the run")
+	t.eq(run.encounter_index, 1, "encounter index increments after a win")
+	var carried: Unit = _squad_unit(run, "carapace_0")
+	t.check(carried != null, "surviving carapace stays in the squad")
+	t.eq(carried.hp, mini(carried.max_hp, 6 + RunState.REST_HEAL), "surviving HP carries over and rests")
+
+	run = RunState.new()
+	run.start_run(22)
+	engine = CombatEngine.new()
+	run.start_current_battle(engine)
+	var fallen: Unit = engine.get_unit("volt_0")
+	fallen.alive = false
+	fallen.hp = 0
+	for enemy: Unit in engine.living_enemies():
+		enemy.alive = false
+		enemy.hp = 0
+	engine.battle_over = true
+	engine.player_won = true
+	run.apply_battle_result(engine)
+	t.eq(run.squad.size(), 3, "fallen slot is replaced")
+	t.eq(run.living_squad().size(), 3, "replacement restores a full living squad")
+	t.check(_squad_unit(run, "volt_0") == null, "dead volt leaves the squad")
+	var offspring_found: bool = false
+	for unit: Unit in run.squad:
+		if unit.id.begins_with("offspring_"):
+			offspring_found = true
+			t.eq(unit.parent_ids.size(), 2, "replacement offspring records both parents")
+			t.eq(unit.card_ids.size(), 6, "replacement offspring inherits 6 cards")
+	t.check(offspring_found, "two survivors breed a replacement")
+
+	var mutation_seen: bool = false
+	var seed_value: int = 1
+	while seed_value < 40:
+		run = RunState.new()
+		run.start_run(seed_value)
+		engine = CombatEngine.new()
+		run.start_current_battle(engine)
+		for enemy: Unit in engine.living_enemies():
+			enemy.alive = false
+			enemy.hp = 0
+		engine.battle_over = true
+		engine.player_won = true
+		run.apply_battle_result(engine)
+		for unit: Unit in run.squad:
+			if unit.mutations.size() > 0:
+				mutation_seen = true
+				break
+		if mutation_seen:
+			break
+		seed_value += 1
+	t.check(mutation_seen, "won battles can grant a signature mutation")
+
+	run = RunState.new()
+	run.start_run(23)
+	engine = CombatEngine.new()
+	run.start_current_battle(engine)
+	for player: Unit in engine.living_players():
+		player.alive = false
+		player.hp = 0
+	engine.battle_over = true
+	engine.player_won = false
+	run.apply_battle_result(engine)
+	t.check(run.run_over, "defeat ends the run")
+	t.check(not run.run_won, "defeat is not a run win")
+
+	var brittle: Unit = Catalog.make_starter_unit(Ids.BLOODLINE_CARAPACE, "brittle_0", Vector2i(1, 4))
+	brittle.defects.append(Ids.DEFECT_BRITTLE_MOLT)
+	Catalog.apply_defect_stats(brittle)
+	t.eq(brittle.max_hp, 12, "brittle molt sets max HP once")
+	engine = CombatEngine.new()
+	var extras: Array[Unit] = []
+	extras.append(Catalog.make_starter_unit(Ids.BLOODLINE_SPORE, "spore_x", Vector2i(2, 4)))
+	extras.append(Catalog.make_starter_unit(Ids.BLOODLINE_VOLT, "volt_x", Vector2i(3, 4)))
+	var party: Array[Unit] = [brittle, extras[0], extras[1]]
+	var foes: Array[Unit] = [EnemyCatalog.make_enemy(Ids.ENEMY_SKITTER, "enemy_z", Vector2i(1, 0))]
+	var walls: Array[Vector2i] = []
+	engine.start_encounter(3, party, foes, walls)
+	t.eq(engine.get_unit("brittle_0").max_hp, 12, "first battle does not restack brittle molt")
+	engine.start_encounter(4, party, foes, walls)
+	t.eq(engine.get_unit("brittle_0").max_hp, 12, "later battles keep brittle molt idempotent")
+
+	var run_a: RunState = RunState.new()
+	var run_b: RunState = RunState.new()
+	run_a.start_run(77)
+	run_b.start_run(77)
+	var summary_a: Dictionary = run_a.play_full_run()
+	var summary_b: Dictionary = run_b.play_full_run()
+	t.check(not bool(summary_a.get("crash", false)), "seeded run A completes without crash")
+	t.check(not bool(summary_a.get("timeout", false)), "seeded run A completes without timeout")
+	t.eq(summary_a.get("battles_won", -1), summary_b.get("battles_won", -2), "same seed wins the same battle count")
+	t.eq(run_a.run_won, run_b.run_won, "same seed produces the same run result")
+	t.eq(run_a.squad.size(), run_b.squad.size(), "same seed keeps squad size aligned")
+	var idx: int = 0
+	while idx < run_a.squad.size() and idx < run_b.squad.size():
+		t.eq(run_a.squad[idx].id, run_b.squad[idx].id, "same seed keeps squad id %d" % idx)
+		t.eq(run_a.squad[idx].hp, run_b.squad[idx].hp, "same seed keeps squad HP %d" % idx)
+		idx += 1
+
+	var scaled: Encounter = Encounter.generate_for_squad(9, Catalog.starter_squad(), 4)
+	t.eq(scaled.enemies.size(), 5, "final depth encounter fields 5 enemies")
+	t.check(scaled.enemies[0].max_hp > EnemyCatalog.max_hp(scaled.enemies[0].archetype_id), "later depths raise enemy HP")
+
+	engine = t.make_engine(81)
+	t.unit(engine, "spore_0").alive = false
+	t.unit(engine, "volt_0").alive = false
+	t.unit(engine, "enemy_0").alive = false
+	t.unit(engine, "enemy_2").alive = false
+	var lone: Unit = t.unit(engine, "carapace_0")
+	var lancer_wall: Unit = t.unit(engine, "enemy_1")
+	lone.pos = Vector2i(1, 3)
+	lancer_wall.pos = Vector2i(1, 1)
+	engine.board.set_tile(Vector2i(0, 2), Ids.Tile.NONE)
+	engine.board.set_tile(Vector2i(1, 2), Ids.Tile.WALL)
+	engine.board.set_tile(Vector2i(4, 2), Ids.Tile.NONE)
+	var stall_guard: int = 0
+	while not engine.battle_over and stall_guard < 40:
+		BattleAI.take_turn(engine)
+		stall_guard += 1
+	t.check(engine.battle_over, "wall-separated duel resolves instead of stalling")
+
+
+func _squad_unit(run: RunState, unit_id: String) -> Unit:
+	for unit: Unit in run.squad:
+		if unit.id == unit_id:
+			return unit
+	return null
 
 
 func _stack_owner_cards_on_draw(engine: CombatEngine, owner_id: String) -> void:

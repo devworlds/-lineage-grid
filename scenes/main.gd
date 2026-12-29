@@ -5,6 +5,7 @@ extends Node
 
 
 func _ready() -> void:
-	print("Lineage Grid — Milestone 1 headless engine ready.")
-	print("Run tests: godot --headless --path . --script res://tests/run_tests.gd")
-	print("Run sim:   godot --headless --path . --script res://tests/sim_runner.gd")
+	print("Lineage Grid — headless engine ready.")
+	print("Run tests:    godot --headless --path . --script res://tests/run_tests.gd")
+	print("Battle sim:   godot --headless --path . --script res://tests/sim_runner.gd")
+	print("Run sim:      godot --headless --path . --script res://tests/run_sim_runner.gd")
