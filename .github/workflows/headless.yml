@@ -34,3 +34,6 @@ jobs:
 
       - name: Run seeded run simulations
         run: godot --headless --path . --script res://tests/run_sim_runner.gd
+
+      - name: Run playable client smoke
+        run: godot --headless --path . --script res://tests/client_smoke.gd

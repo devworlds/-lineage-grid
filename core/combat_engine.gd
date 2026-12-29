@@ -126,6 +126,7 @@ func end_turn() -> void:
 	if battle_over or not player_turn_active:
 		return
 	player_turn_active = false
+	events.clear()
 	deck.discard_hand()
 	_execute_intents()
 	_clear_turn_flags()
@@ -164,7 +165,7 @@ func _begin_player_turn() -> void:
 		player_turn_active = false
 		return
 	_telegraph_intents()
-	var drawn: Array[CardDef] = deck.draw(5)
+	var drawn: Array[CardDef] = _draw_living_hand(5)
 	_apply_overcharge_on_draw(drawn)
 	_undo_snapshot = _capture_snapshot()
 	_log("turn:%d" % turn)
@@ -804,8 +805,44 @@ func _kill_unit(unit: Unit, source: String) -> void:
 	unit.alive = false
 	unit.hp = 0
 	_log("death:%s:%s" % [unit.id, source])
+	if unit.is_player():
+		_discard_cards_for_owner(unit.id)
 	if unit.is_enemy() and board.get_tile(unit.pos) == Ids.Tile.SPORE:
 		_trigger_mycelium(unit.pos)
+
+
+func _draw_living_hand(count: int) -> Array[CardDef]:
+	var drawn: Array[CardDef] = []
+	var guard: int = 0
+	while drawn.size() < count and guard < 60:
+		guard += 1
+		var batch: Array[CardDef] = deck.draw(1)
+		if batch.is_empty():
+			break
+		var card: CardDef = batch[0]
+		var owner: Unit = get_unit(card.owner_id)
+		if owner == null or not owner.alive:
+			_discard_hand_card(card)
+			continue
+		drawn.append(card)
+	return drawn
+
+
+func _discard_cards_for_owner(owner_id: String) -> void:
+	var i: int = deck.hand.size() - 1
+	while i >= 0:
+		if deck.hand[i].owner_id == owner_id:
+			deck.play_from_hand(i)
+		i -= 1
+
+
+func _discard_hand_card(card: CardDef) -> void:
+	var i: int = 0
+	while i < deck.hand.size():
+		if deck.hand[i] == card:
+			deck.play_from_hand(i)
+			return
+		i += 1
 
 
 func _trigger_mycelium(origin: Vector2i) -> void:

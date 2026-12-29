@@ -1,15 +1,15 @@
 # Lineage Grid — Agent Guide
 
-The project is a **headless-first** Godot 4 tactics + genetics engine. Milestone 1 shipped combat and breeding. Milestone 2 adds a seeded run loop. Prefer changing `core/` and proving it with the CLI test suite. Do not add Node, scene, or UI dependencies to `core/`.
+The project is a **headless-first** Godot 4 tactics + genetics engine. Milestone 1 shipped combat and breeding. Milestone 2 adds a seeded run loop. Milestone 3 adds a playable client that renders `PlaySession` without putting Node or UI code in `core/`. Prefer changing `core/` and proving it with the CLI test suite. Do not add Node, scene, or UI dependencies to `core/`.
 
 ## Architecture
 
 | Folder | Role |
 | --- | --- |
-| `core/` | 100% pure `RefCounted` GDScript. Board, units, knockback, intents, deck/AP/undo, genes, breeding, kinship, encounter generation, battle AI, run loop. |
+| `core/` | 100% pure `RefCounted` GDScript. Board, units, knockback, intents, deck/AP/undo, genes, breeding, kinship, encounter generation, battle AI, run loop, play session. |
 | `data/` | Card, bloodline, and enemy definitions. No scene/UI code. |
-| `tests/` | Headless automated tests and the seeded simulation runner. |
-| `scenes/` | Minimal placeholder main scene so the project opens in Godot 4. |
+| `tests/` | Headless automated tests, seeded simulators, and a client smoke script. |
+| `scenes/` | Playable Godot client. Reads `PlaySession` and never owns combat rules. |
 
 Rules:
 
@@ -82,6 +82,9 @@ godot --headless --path . --script res://tests/sim_runner.gd
 
 # 40 seeded full runs with win/loss/battle stats
 godot --headless --path . --script res://tests/run_sim_runner.gd
+
+# Headless smoke of the playable client scene
+godot --headless --path . --script res://tests/client_smoke.gd
 ```
 
 Tests exit `0` on success and non-zero on failure. The sim runner fails on crashes, non-progress, or battles that exceed the turn/play caps.

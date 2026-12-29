@@ -15,6 +15,7 @@ func _initialize() -> void:
 	_test_breeding_and_kinship(t)
 	_test_seeded_determinism(t)
 	_test_run_loop(t)
+	_test_play_session(t)
 	print("TESTS passes=%d failures=%d" % [t.passes, t.failures])
 	if t.failures > 0:
 		quit(1)
@@ -715,8 +716,102 @@ func _stack_owner_cards_on_draw(engine: CombatEngine, owner_id: String) -> void:
 		engine.deck.draw_pile.append(card)
 
 
+func _force_session_card(session: PlaySession, card_id: String, owner_id: String) -> int:
+	var support: TestSupport = TestSupport.new()
+	return support.force_card_in_hand(session.engine, card_id, owner_id)
+
+
 func _intent_for(engine: CombatEngine, enemy_id: String) -> Intent:
 	for intent: Intent in engine.intents:
 		if intent.enemy_id == enemy_id:
 			return intent
 	return null
+
+
+func _test_play_session(t: TestSupport) -> void:
+	t.suite("play_session")
+	var session: PlaySession = PlaySession.new()
+	t.eq(session.screen, PlaySession.Screen.TITLE, "session starts on the title screen")
+	session.start_run(5)
+	t.eq(session.screen, PlaySession.Screen.BATTLE, "starting a run opens the first battle")
+	t.eq(session.run.encounter_index, 0, "first encounter index is zero")
+	t.check(session.engine.hand().size() > 0, "battle deals a hand")
+	t.check(session.engine.intents.size() > 0, "enemies telegraph before the player acts")
+
+	var playable: int = -1
+	var i: int = 0
+	while i < session.engine.hand().size():
+		if session.engine.legal_targets(i).size() > 0:
+			playable = i
+			break
+		i += 1
+	t.check(playable >= 0, "opening hand has a legal play")
+	session.click_hand(playable)
+	t.eq(session.selected_hand_index, playable, "clicking a card selects it")
+	var targets: Array[Vector2i] = session.legal_targets()
+	t.check(targets.size() > 0, "selected card exposes legal tiles")
+	var ap_before: int = session.engine.ap
+	session.click_tile(targets[0])
+	t.check(session.engine.ap < ap_before, "playing a card spends AP")
+	t.eq(session.selected_hand_index, -1, "successful play clears the selection")
+	t.check(session.battle_log.size() > 0, "playing a card appends to the battle log")
+
+	session = PlaySession.new()
+	session.start_run(5)
+	for enemy: Unit in session.engine.living_enemies():
+		enemy.pos = Vector2i(0, 0)
+	var bash_index: int = _force_session_card(session, "shield_bash", "carapace_0")
+	t.check(bash_index >= 0, "shield bash can be forced into hand")
+	t.eq(session.engine.legal_targets(bash_index).size(), 0, "shield bash has no targets when enemies are far away")
+	session.click_hand(bash_index)
+	t.eq(session.selected_hand_index, -1, "cards with no legal targets stay unselected")
+	t.check(session.status_text.begins_with("No legal targets"), "no-target cards explain why they cannot be played")
+
+	t.check(session.can_undo(), "undo is available after a play")
+	session.undo()
+	t.eq(session.engine.ap, session.engine.max_ap, "undo restores start-of-turn AP")
+	t.check(not session.can_undo(), "undo is single-use")
+
+	session.end_turn()
+	t.check(session.engine.turn >= 2 or session.engine.battle_over, "ending the turn advances combat")
+
+	session = PlaySession.new()
+	session.start_run(8)
+	for enemy: Unit in session.engine.living_enemies():
+		enemy.alive = false
+		enemy.hp = 0
+	session.engine.battle_over = true
+	session.engine.player_won = true
+	session._after_engine_change()
+	t.check(
+		session.screen == PlaySession.Screen.AFTERMATH or session.screen == PlaySession.Screen.RESULT,
+		"a finished battle leaves the board"
+	)
+	if session.screen == PlaySession.Screen.AFTERMATH:
+		session.continue_run()
+		t.eq(session.screen, PlaySession.Screen.BATTLE, "continue starts the next encounter")
+		t.eq(session.run.encounter_index, 1, "continue advances the encounter index")
+
+	session = PlaySession.new()
+	session.start_run(9)
+	for player: Unit in session.engine.living_players():
+		player.alive = false
+		player.hp = 0
+	session.engine.battle_over = true
+	session.engine.player_won = false
+	session._after_engine_change()
+	t.eq(session.screen, PlaySession.Screen.RESULT, "a lost battle opens the result screen")
+	t.check(session.run.run_over, "a lost battle ends the run")
+	t.check(not session.run.run_won, "a lost battle is not a win")
+
+	var engine: CombatEngine = t.make_engine(31)
+	var fallen: Unit = t.unit(engine, "carapace_0")
+	fallen.alive = false
+	fallen.hp = 0
+	engine.end_turn()
+	var living_hand: bool = true
+	for card: CardDef in engine.hand():
+		if card.owner_id == "carapace_0":
+			living_hand = false
+	t.check(living_hand, "dead owners do not keep cards in the next hand")
+	t.check(engine.hand().size() > 0, "surviving squad members still draw")
