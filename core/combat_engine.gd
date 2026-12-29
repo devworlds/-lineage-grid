@@ -30,6 +30,9 @@ func start_encounter(p_seed: int, players: Array[Unit], enemies: Array[Unit], wa
 		var copy: Unit = player.clone()
 		copy.team = Ids.Team.PLAYER
 		copy.alive = copy.hp > 0
+		copy.shield = 0
+		copy.anchored = false
+		copy.move_bonus = 0
 		Catalog.apply_defect_stats(copy)
 		units.append(copy)
 	for enemy: Unit in enemies:
@@ -267,6 +270,87 @@ func _execute_intents() -> void:
 	_check_battle_end()
 
 
+func path_distance(start: Vector2i, goal: Vector2i) -> int:
+	if start == goal:
+		return 0
+	var frontier: Array[Vector2i] = [start]
+	var dist: Dictionary = {}
+	dist[start] = 0
+	while frontier.size() > 0:
+		var current: Vector2i = frontier.pop_front()
+		var current_dist: int = int(dist[current])
+		for dir: Vector2i in Grid.DIRS4:
+			var nxt: Vector2i = current + dir
+			if dist.has(nxt):
+				continue
+			if not Grid.in_bounds(nxt) or board.is_wall(nxt):
+				continue
+			if nxt != goal and unit_at(nxt) != null:
+				continue
+			dist[nxt] = current_dist + 1
+			if nxt == goal:
+				return current_dist + 1
+			frontier.append(nxt)
+	return 99
+
+
+func next_path_step(start: Vector2i, goal: Vector2i) -> Vector2i:
+	if start == goal:
+		return start
+	var frontier: Array[Vector2i] = [start]
+	var came_from: Dictionary = {}
+	came_from[start] = start
+	var found: bool = false
+	while frontier.size() > 0:
+		var current: Vector2i = frontier.pop_front()
+		for dir: Vector2i in Grid.DIRS4:
+			var nxt: Vector2i = current + dir
+			if came_from.has(nxt):
+				continue
+			if not Grid.in_bounds(nxt) or board.is_wall(nxt):
+				continue
+			if nxt != goal and unit_at(nxt) != null:
+				continue
+			came_from[nxt] = current
+			if nxt == goal:
+				found = true
+				frontier.clear()
+				break
+			frontier.append(nxt)
+		if found:
+			break
+	if not found:
+		return start
+	var cursor: Vector2i = goal
+	while came_from[cursor] != start:
+		cursor = came_from[cursor] as Vector2i
+	return cursor
+
+
+func nearest_enemy_path_distance(pos: Vector2i) -> int:
+	var best: int = 99
+	for enemy: Unit in _living_enemies():
+		var dist: int = path_distance(pos, enemy.pos)
+		if dist < best:
+			best = dist
+	return best
+
+
+func charge_destination(owner: Unit, target: Vector2i) -> Vector2i:
+	var direction: Vector2i = Grid.direction_between(owner.pos, target)
+	if direction == Vector2i.ZERO:
+		return owner.pos
+	var dest: Vector2i = owner.pos
+	var steps: int = 0
+	while steps < 2:
+		var nxt: Vector2i = dest + direction
+		if not Grid.in_bounds(nxt) or board.is_wall(nxt) or unit_at(nxt) != null:
+			return dest
+		dest = nxt
+		steps += 1
+	return dest
+
+
 func _advance_enemies() -> void:
 	for enemy: Unit in _living_enemies():
 		var prey: Unit = _nearest_player(enemy)
@@ -274,16 +358,30 @@ func _advance_enemies() -> void:
 			continue
 		if Grid.manhattan(enemy.pos, prey.pos) <= 1:
 			continue
-		var direction: Vector2i = Grid.step_toward(enemy.pos, prey.pos)
-		var dest: Vector2i = enemy.pos + direction
-		if not Grid.in_bounds(dest) or board.is_wall(dest) or unit_at(dest) != null:
-			var alt: Vector2i = Vector2i(0, Grid.sign_i(prey.pos.y - enemy.pos.y))
-			if alt == Vector2i.ZERO or alt == direction:
-				alt = Vector2i(Grid.sign_i(prey.pos.x - enemy.pos.x), 0)
-			dest = enemy.pos + alt
-			if alt == Vector2i.ZERO or not Grid.in_bounds(dest) or board.is_wall(dest) or unit_at(dest) != null:
-				continue
-		_move_unit_to(enemy, dest)
+		var goal: Vector2i = _approach_tile(enemy, prey)
+		var step: Vector2i = next_path_step(enemy.pos, goal)
+		if step == enemy.pos or unit_at(step) != null:
+			continue
+		_move_unit_to(enemy, step)
+
+
+func _approach_tile(mover: Unit, prey: Unit) -> Vector2i:
+	var best: Vector2i = mover.pos
+	var best_dist: int = 99
+	for dir: Vector2i in Grid.DIRS4:
+		var tile: Vector2i = prey.pos + dir
+		if not Grid.in_bounds(tile) or board.is_wall(tile):
+			continue
+		var occupant: Unit = unit_at(tile)
+		if occupant != null and occupant.id != mover.id:
+			continue
+		var dist: int = path_distance(mover.pos, tile)
+		if dist < best_dist:
+			best = tile
+			best_dist = dist
+	if best_dist < 99:
+		return best
+	return prey.pos
 
 
 func _execute_tile_attack(enemy: Unit, intent: Intent) -> void:

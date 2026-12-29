@@ -1,12 +1,12 @@
 # Lineage Grid — Agent Guide
 
-Milestone 1 is a **headless** Godot 4 tactics + genetics engine. Prefer changing `core/` and proving it with the CLI test suite. Do not add Node, scene, or UI dependencies to `core/`.
+The project is a **headless-first** Godot 4 tactics + genetics engine. Milestone 1 shipped combat and breeding. Milestone 2 adds a seeded run loop. Prefer changing `core/` and proving it with the CLI test suite. Do not add Node, scene, or UI dependencies to `core/`.
 
 ## Architecture
 
 | Folder | Role |
 | --- | --- |
-| `core/` | 100% pure `RefCounted` GDScript. Board, units, knockback, intents, deck/AP/undo, genes, breeding, kinship, encounter generation, battle AI. |
+| `core/` | 100% pure `RefCounted` GDScript. Board, units, knockback, intents, deck/AP/undo, genes, breeding, kinship, encounter generation, battle AI, run loop. |
 | `data/` | Card, bloodline, and enemy definitions. No scene/UI code. |
 | `tests/` | Headless automated tests and the seeded simulation runner. |
 | `scenes/` | Minimal placeholder main scene so the project opens in Godot 4. |
@@ -46,6 +46,16 @@ Each bloodline also has three kit cards so every unit contributes a 6-card mini-
 - a chance to lock a parent mutation
 - an inbreeding defect roll when `Kinship.closely_related` is true
 
+## Run loop
+
+`RunState.start_run(seed)` begins a 5-encounter run:
+
+- Squad HP carries between battles, then survivors rest for +5 HP
+- A won battle can grant each survivor its bloodline signature mutation
+- Fallen units are replaced by breeding two survivors when possible, otherwise by a fresh recruit
+- Encounter depth raises enemy count, HP, and later attack damage
+- Losing a battle, or wiping the squad, ends the run
+
 ## Coding conventions
 
 - Strict static typing on every function, parameter, and variable.
@@ -69,6 +79,9 @@ godot --headless --path . --script res://tests/run_tests.gd
 
 # 100 seeded automated battles with win/loss/turn stats
 godot --headless --path . --script res://tests/sim_runner.gd
+
+# 40 seeded full runs with win/loss/battle stats
+godot --headless --path . --script res://tests/run_sim_runner.gd
 ```
 
 Tests exit `0` on success and non-zero on failure. The sim runner fails on crashes, non-progress, or battles that exceed the turn/play caps.

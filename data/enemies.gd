@@ -47,14 +47,20 @@ static func attack_damage(archetype_id: String) -> int:
 
 
 static func make_enemy(archetype_id: String, enemy_id: String, pos: Vector2i) -> Unit:
+	return make_scaled_enemy(archetype_id, enemy_id, pos, 0)
+
+
+static func make_scaled_enemy(archetype_id: String, enemy_id: String, pos: Vector2i, depth: int) -> Unit:
 	var unit: Unit = Unit.new()
 	unit.id = enemy_id
 	unit.display_name = display_name(archetype_id)
 	unit.team = Ids.Team.ENEMY
 	unit.archetype_id = archetype_id
-	unit.max_hp = max_hp(archetype_id)
+	unit.max_hp = max_hp(archetype_id) + maxi(0, depth)
 	unit.hp = unit.max_hp
 	unit.pos = pos
 	unit.attack_damage = attack_damage(archetype_id)
+	if depth >= 4:
+		unit.attack_damage += 1
 	unit.move_range = 1
 	return unit
